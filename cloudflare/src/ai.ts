@@ -113,6 +113,17 @@ function localFallback(task: string, input?: unknown): Response {
   });
 }
 
+// Helper: check if error indicates AI is unavailable in local dev mode
+function isAIUnavailable(err: unknown): boolean {
+  const msg = String(err);
+  return msg.includes('run remotely') ||
+    msg.includes('not supported') ||
+    msg.includes('Not logged in') ||
+    msg.includes('InferenceUpstreamError') ||
+    msg.includes('AI binding needs to be run remotely') ||
+    msg.includes('not configured');
+}
+
 // Helper: safely call Workers AI with automatic fallback
 async function safeAI<T>(
   env: Env,
@@ -125,8 +136,7 @@ async function safeAI<T>(
     const result = await env.AI.run(model, input as Record<string, unknown>) as T;
     return { result, fallback: null };
   } catch (err) {
-    const errorMsg = String(err);
-    if (errorMsg.includes('run remotely') || errorMsg.includes('not supported')) {
+    if (isAIUnavailable(err)) {
       return { result: null, fallback: localFallback(fallbackTask, fallbackInput) };
     }
     throw err;
@@ -250,7 +260,7 @@ Respond with ONLY the category name, nothing else.`;
       latencyMs: Date.now() - fetchStart,
     });
   } catch (err) {
-    if (String(err).includes('run remotely') || String(err).includes('not supported')) {
+    if (isAIUnavailable(err)) {
       // Local keyword-based fallback
       const text = (body.text || '').toLowerCase();
       const title = (body.title || '').toLowerCase();
@@ -334,7 +344,7 @@ async function chat(request: Request, env: Env, aiAvailable: boolean): Promise<R
     });
   } catch (err) {
     // Fallback to local mode if Workers AI is not available
-    if (String(err).includes('run remotely') || String(err).includes('not supported')) {
+    if (isAIUnavailable(err)) {
       return localFallback('chat', body);
     }
     throw err;
@@ -379,7 +389,7 @@ Respond in JSON format: {"density": N, "readability": N, "uniqueness": N, "autho
       latencyMs: Date.now() - fetchStart,
     });
   } catch (err) {
-    if (String(err).includes('run remotely') || String(err).includes('not supported')) {
+    if (isAIUnavailable(err)) {
       // Local heuristic fallback
       const text = body.text || '';
       const words = text.split(/\s+/).filter(w => w.length > 0);
@@ -526,7 +536,7 @@ async function routeInference(request: Request, env: Env, aiAvailable: boolean):
     }
   } catch (err) {
     // Fallback to local mode if Workers AI is not available
-    if (String(err).includes('run remotely') || String(err).includes('not supported')) {
+    if (isAIUnavailable(err)) {
       // Try NVIDIA for chat first
       if (body.task === 'chat' && nvidiaReady) {
         const nimModel = 'nvidia/llama-3.3-nemotron-super-49b-v1';

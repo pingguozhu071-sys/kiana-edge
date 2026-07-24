@@ -41,9 +41,9 @@ id = "placeholder-replace-with-actual-id"
 binding = "VECTORIZE"
 index_name = "kiana-embeddings"
 
-# Browser Rendering
-[browser]
-binding = "BROWSER"
+# Browser Rendering (disabled for local dev - not supported locally)
+# [browser]
+# binding = "BROWSER"
 
 # Environment variables
 [vars]
