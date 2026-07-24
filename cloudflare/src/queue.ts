@@ -35,6 +35,10 @@ export class CrawlQueueDO extends DurableObject {
       return this.stats();
     }
 
+    if (url.pathname === '/results' && request.method === 'GET') {
+      return this.getResults(url);
+    }
+
     return new Response('Not found', { status: 404 });
   }
 
@@ -162,9 +166,63 @@ export class CrawlQueueDO extends DurableObject {
     });
   }
 
-  // Alarm handler - process queued items
+  // Get crawl results, optionally filtered by task_id
+  async getResults(url: URL): Promise<Response> {
+    await this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS crawl_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        url TEXT NOT NULL,
+        status_code INTEGER,
+        title TEXT,
+        content_type TEXT,
+        content_length INTEGER,
+        fetch_time_ms INTEGER,
+        depth INTEGER,
+        success INTEGER DEFAULT 0,
+        fetched_at INTEGER DEFAULT (unixepoch())
+      )
+    `);
+
+    const taskId = url.searchParams.get('taskId');
+    const limit = parseInt(url.searchParams.get('limit') || '50');
+
+    let results;
+    if (taskId) {
+      results = this.ctx.storage.sql.exec(
+        'SELECT * FROM crawl_results WHERE task_id = ? ORDER BY fetched_at DESC LIMIT ?',
+        taskId, limit
+      ).toArray();
+    } else {
+      results = this.ctx.storage.sql.exec(
+        'SELECT * FROM crawl_results ORDER BY fetched_at DESC LIMIT ?',
+        limit
+      ).toArray();
+    }
+
+    return Response.json(results);
+  }
+
+  // Alarm handler - process queued items by actually fetching URLs
   async alarm(): Promise<void> {
-    // Dequeue and process a batch
+    // Ensure schema
+    await this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS crawl_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT NOT NULL,
+        url TEXT NOT NULL,
+        status_code INTEGER,
+        title TEXT,
+        content_type TEXT,
+        content_length INTEGER,
+        fetch_time_ms INTEGER,
+        depth INTEGER,
+        success INTEGER DEFAULT 0,
+        fetched_at INTEGER DEFAULT (unixepoch())
+      )
+    `);
+
+    // Dequeue a batch of items for processing
     const items = this.ctx.storage.sql.exec(
       `UPDATE url_queue
        SET status = 'processing'
@@ -182,17 +240,117 @@ export class CrawlQueueDO extends DurableObject {
       ).one();
 
       if (processing.count > 0) {
-        // Wait for in-flight requests
         await this.ctx.storage.setAlarm(Date.now() + 5000);
       }
       return;
     }
 
-    // Process each item (this would call the crawler worker)
-    // For now, just mark them as done
+    // Process each item: fetch the URL and store results
+    // Use AbortController for timeout to prevent stuck items
+    const FETCH_TIMEOUT_MS = 15000;
+
     for (const item of items) {
-      // The actual crawling is done by the Crawler Worker
-      // This is just the queue coordinator
+      const fetchStart = Date.now();
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+      try {
+        const response = await fetch(item.url as string, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+          redirect: 'follow',
+          signal: controller.signal,
+        });
+
+        const contentType = response.headers.get('Content-Type') || 'text/html';
+        const text = await response.text();
+        const fetchTime = Date.now() - fetchStart;
+
+        // Extract title
+        const titleMatch = text.match(/<title[^>]*>([^<]*)<\/title>/i);
+        const title = titleMatch ? titleMatch[1].trim() : '';
+
+        // Store result in DO SQLite
+        this.ctx.storage.sql.exec(
+          `INSERT INTO crawl_results (task_id, url, status_code, title, content_type, content_length, fetch_time_ms, depth, success)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          item.task_id as string,
+          item.url as string,
+          response.status,
+          title,
+          contentType,
+          text.length,
+          fetchTime,
+          item.depth as number,
+          1
+        );
+
+        // Extract links for further crawling (if depth allows)
+        if ((item.depth as number) < 3) {
+          const linkRegex = /href=["']([^"']+)["']/gi;
+          let match;
+          let linkCount = 0;
+          while ((match = linkRegex.exec(text)) !== null && linkCount < 20) {
+            const rawLink = match[1];
+            // Only store absolute URLs from same domain
+            if (rawLink.startsWith('http://') || rawLink.startsWith('https://')) {
+              try {
+                const linkUrl = new URL(rawLink);
+                const baseUrl = new URL(item.url as string);
+                if (linkUrl.hostname === baseUrl.hostname) {
+                  const linkHash = await this.hashUrl(rawLink);
+                  const linkExists = this.ctx.storage.sql.exec(
+                    'SELECT 1 FROM seen_urls WHERE url_hash = ? LIMIT 1', linkHash
+                  ).toArray();
+                  if (linkExists.length === 0) {
+                    this.ctx.storage.sql.exec(
+                      'INSERT OR IGNORE INTO seen_urls (url_hash, url) VALUES (?, ?)',
+                      linkHash, rawLink
+                    );
+                    this.ctx.storage.sql.exec(
+                      'INSERT INTO url_queue (task_id, url, depth, status) VALUES (?, ?, ?, ?)',
+                      item.task_id as string, rawLink, (item.depth as number) + 1, 'pending'
+                    );
+                    linkCount++;
+                  }
+                }
+              } catch {
+                // Skip invalid URLs
+              }
+            }
+          }
+        }
+
+        // Mark item as done
+        this.ctx.storage.sql.exec(
+          'UPDATE url_queue SET status = ? WHERE id = ?',
+          'done', item.id as number
+        );
+        clearTimeout(timeoutId);
+      } catch (err) {
+        clearTimeout(timeoutId);
+        // Mark item as failed
+        this.ctx.storage.sql.exec(
+          'UPDATE url_queue SET status = ? WHERE id = ?',
+          'failed', item.id as number
+        );
+
+        // Store failure result with error details
+        this.ctx.storage.sql.exec(
+          `INSERT INTO crawl_results (task_id, url, status_code, fetch_time_ms, depth, success, title)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          item.task_id as string,
+          item.url as string,
+          0,
+          Date.now() - fetchStart,
+          item.depth as number,
+          0,
+          String(err).slice(0, 200)
+        );
+      }
     }
 
     // Schedule next alarm if there are more items

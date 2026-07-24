@@ -98,10 +98,15 @@ async function proxyFetch(
   const fetchStart = Date.now();
   const headers = buildRandomHeaders();
 
+  // AbortController for 30s timeout
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000);
+
   try {
     const response = await fetch(body.url, {
       headers,
       redirect: 'follow',
+      signal: controller.signal,
       cf: {
         // Cloudflare-specific options
         cacheTtl: 0,
@@ -113,6 +118,7 @@ async function proxyFetch(
     const contentType = response.headers.get('Content-Type') || 'text/html';
     const text = await response.text();
     const contentLength = text.length;
+    clearTimeout(timeoutId);
 
     // Store in R2 if requested
     let r2Key: string | undefined;
@@ -153,11 +159,13 @@ async function proxyFetch(
       success: response.ok,
     });
   } catch (err) {
+    clearTimeout(timeoutId);
     const fetchTime = Date.now() - fetchStart;
+    const errorMsg = err instanceof Error ? err.name === 'AbortError' ? 'Request timed out after 30s' : err.message : String(err);
     return Response.json({
       url: body.url,
       success: false,
-      error: String(err),
+      error: errorMsg,
       fetchTimeMs: fetchTime,
     }, { status: 502 });
   }

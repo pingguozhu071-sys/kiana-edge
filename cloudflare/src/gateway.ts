@@ -143,8 +143,23 @@ export async function handleGateway(request: Request, env: Env): Promise<Respons
       }),
     });
 
-    const data = await result.json();
-    return Response.json({ taskId, ...data });
+    const data = await result.json() as { status: string };
+
+    // Store task in D1 for persistent tracking
+    await env.DB.prepare(
+      `INSERT INTO tasks (id, url, domain, status, max_depth, max_pages, config_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      taskId,
+      body.url,
+      domain,
+      data.status === 'duplicate' ? 'duplicate' : 'pending',
+      body.maxDepth || 3,
+      body.maxPages || 500,
+      JSON.stringify({ allowedDomains: body.allowedDomains || [domain] })
+    ).run();
+
+    return Response.json({ taskId, ...data, url: body.url });
   }
 
   // List tasks
@@ -159,25 +174,88 @@ export async function handleGateway(request: Request, env: Env): Promise<Respons
   const taskMatch = path.match(/^\/api\/tasks\/(.+)$/);
   if (taskMatch && request.method === 'GET') {
     const taskId = taskMatch[1];
-    const result = await env.DB.prepare(
+    const task = await env.DB.prepare(
       'SELECT * FROM tasks WHERE id = ?'
-    ).bind(taskId).first();
-    return Response.json(result || { error: 'Task not found' }, { status: result ? 200 : 404 });
+    ).bind(taskId).first() as { domain?: string; id?: string; url?: string; status?: string } | null;
+
+    if (!task) {
+      return Response.json({ error: 'Task not found' }, { status: 404 });
+    }
+
+    // Query the Durable Object for crawl results
+    let crawlResults: unknown[] = [];
+    let queueStats: Record<string, unknown> = {};
+    if (task.domain) {
+      const stub = env.CRAWL_QUEUE.get(env.CRAWL_QUEUE.idFromName(`domain:${task.domain}`));
+      const resultsResponse = await stub.fetch(`https://internal/results?taskId=${taskId}`);
+      crawlResults = await resultsResponse.json() as unknown[];
+
+      const statsResponse = await stub.fetch('https://internal/stats');
+      queueStats = await statsResponse.json() as Record<string, unknown>;
+    }
+
+    // Update task status in D1 based on queue progress
+    const pending = queueStats.pending as number || 0;
+    const processing = queueStats.processing as number || 0;
+    let newStatus = task.status;
+    if (pending === 0 && processing === 0 && (queueStats.done as number || 0) > 0) {
+      newStatus = 'completed';
+      await env.DB.prepare('UPDATE tasks SET status = ?, completed_at = datetime(\'now\') WHERE id = ?')
+        .bind(newStatus, taskId).run();
+    } else if (processing > 0 || (queueStats.done as number || 0) > 0) {
+      newStatus = 'processing';
+      await env.DB.prepare('UPDATE tasks SET status = ? WHERE id = ?')
+        .bind(newStatus, taskId).run();
+    }
+
+    return Response.json({
+      ...task,
+      status: newStatus,
+      queueStats,
+      results: crawlResults,
+      pagesCrawled: crawlResults.length,
+    });
   }
 
-  // Get crawl results
+  // Get crawl results - merges D1 (proxy results) and DO (queue results)
   if (path === '/api/results' && request.method === 'GET') {
     const limit = parseInt(url.searchParams.get('limit') || '50');
     const offset = parseInt(url.searchParams.get('offset') || '0');
-    const results = await env.DB.prepare(
+
+    // Get D1 results (from proxy fetch)
+    const d1Results = await env.DB.prepare(
       'SELECT * FROM crawl_results ORDER BY created_at DESC LIMIT ? OFFSET ?'
     ).bind(limit, offset).all();
-    return Response.json(results.results);
+
+    // Get DO results - query all unique domains from tasks
+    const domains = await env.DB.prepare(
+      'SELECT DISTINCT domain FROM tasks WHERE status != \'duplicate\' LIMIT 20'
+    ).all();
+
+    const doResults: unknown[] = [];
+    for (const row of domains.results) {
+      const domain = (row as { domain: string }).domain;
+      const stub = env.CRAWL_QUEUE.get(env.CRAWL_QUEUE.idFromName(`domain:${domain}`));
+      const response = await stub.fetch(`https://internal/results?limit=${limit}`);
+      const results = await response.json() as unknown[];
+      doResults.push(...results);
+    }
+
+    // Merge and sort by fetched_at / created_at
+    const allResults = [
+      ...d1Results.results.map((r) => ({ source: 'proxy', ...r })),
+      ...doResults.map((r) => ({ source: 'queue', ...r })),
+    ];
+
+    return Response.json({
+      total: allResults.length,
+      results: allResults.slice(0, limit),
+    });
   }
 
-  // Get statistics
+  // Get statistics - merges D1 and DO stats
   if (path === '/api/stats' && request.method === 'GET') {
-    const stats = await env.DB.prepare(`
+    const d1Stats = await env.DB.prepare(`
       SELECT
         COUNT(*) as total_pages,
         COUNT(DISTINCT domain) as total_domains,
@@ -185,7 +263,45 @@ export async function handleGateway(request: Request, env: Env): Promise<Respons
         AVG(fetch_time_ms) as avg_fetch_time
       FROM crawl_results
     `).first();
-    return Response.json(stats);
+
+    // Get task stats from D1
+    const taskStats = await env.DB.prepare(`
+      SELECT
+        COUNT(*) as total_tasks,
+        SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed_tasks,
+        SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) as active_tasks,
+        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_tasks
+      FROM tasks
+    `).first();
+
+    // Get DO queue stats from all domains
+    const domains = await env.DB.prepare(
+      'SELECT DISTINCT domain FROM tasks WHERE status != \'duplicate\' LIMIT 50'
+    ).all();
+
+    let doPages = 0;
+    let doPending = 0;
+    let doDone = 0;
+    let doFailed = 0;
+    for (const row of domains.results) {
+      const domain = (row as { domain: string }).domain;
+      const stub = env.CRAWL_QUEUE.get(env.CRAWL_QUEUE.idFromName(`domain:${domain}`));
+      const response = await stub.fetch('https://internal/stats');
+      const stats = await response.json() as Record<string, number>;
+      doPages += stats.done || 0;
+      doPending += stats.pending || 0;
+      doDone += stats.done || 0;
+      doFailed += stats.failed || 0;
+    }
+
+    return Response.json({
+      ...d1Stats,
+      ...taskStats,
+      do_pages_crawled: doPages,
+      do_pending: doPending,
+      do_done: doDone,
+      do_failed: doFailed,
+    });
   }
 
   // Download from R2
