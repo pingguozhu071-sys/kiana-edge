@@ -1,15 +1,18 @@
 {
   "name": "kiana-edge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "tail": "wrangler tail"
+    "tail": "wrangler tail",
+    "db:init": "wrangler d1 execute kiana-db --file=schema.sql",
+    "db:init:remote": "wrangler d1 execute kiana-db --remote --file=schema.sql",
+    "typecheck": "tsc --noEmit",
+    "create-vectorize": "wrangler vectorize create kiana-embeddings --dimensions 768 --metric cosine"
   },
   "dependencies": {
-    "@cloudflare/puppeteer": "^1.0.2",
-    "agents-sdk": "latest"
+    "@cloudflare/puppeteer": "^1.0.2"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",

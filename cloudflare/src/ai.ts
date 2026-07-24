@@ -8,13 +8,33 @@
  * POST /api/ai/extract      - Extract entities
  * POST /api/ai/quality      - Score content quality
  * POST /api/ai/chat         - LLM chat completion
+ * POST /api/ai/route        - Multi-model routing (Cloudflare + NVIDIA)
+ *
+ * All AI calls are traced via Langfuse for observability.
+ * Supports dual-layer inference: Cloudflare Workers AI + NVIDIA NIM.
  */
 
 import type { Env } from './index';
+import { langfuse } from './langfuse';
+import { nvidiaInference } from './nvidia';
 
 export async function handleAI(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
+
+  // Initialize Langfuse from env
+  if (!langfuse.isConfigured() && env.LANGFUSE_PUBLIC_KEY && env.LANGFUSE_SECRET_KEY) {
+    langfuse.configure(
+      env.LANGFUSE_PUBLIC_KEY,
+      env.LANGFUSE_SECRET_KEY,
+      env.LANGFUSE_BASE_URL || 'https://cloud.langfuse.com',
+    );
+  }
+
+  // Initialize NVIDIA NIM from env
+  if (!nvidiaInference.isConfigured() && env.NVIDIA_API_KEY) {
+    nvidiaInference.configure(env.NVIDIA_API_KEY, env.NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com');
+  }
 
   if (path === '/api/ai/summarize' && request.method === 'POST') {
     return summarize(request, env);
@@ -34,6 +54,11 @@ export async function handleAI(request: Request, env: Env): Promise<Response> {
 
   if (path === '/api/ai/quality' && request.method === 'POST') {
     return qualityScore(request, env);
+  }
+
+  // Multi-model routing - picks best model based on task type
+  if (path === '/api/ai/route' && request.method === 'POST') {
+    return routeInference(request, env);
   }
 
   return Response.json({ error: 'Not found' }, { status: 404 });
@@ -140,25 +165,62 @@ Respond with ONLY the category name, nothing else.`;
   });
 }
 
-// Chat completion (OpenAI-compatible)
+// Chat completion (OpenAI-compatible) - supports Cloudflare + NVIDIA NIM
 async function chat(request: Request, env: Env): Promise<Response> {
   const body = await request.json() as {
     messages: Array<{ role: string; content: string }>;
     model?: string;
     maxTokens?: number;
+    provider?: 'cloudflare' | 'nvidia' | 'auto';
   };
   const fetchStart = Date.now();
 
-  const model = body.model || '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+  const provider = body.provider || 'auto';
+  const useNvidia = provider === 'nvidia' ||
+    (provider === 'auto' && nvidiaInference.isConfigured() && (body.model?.includes('nemotron') || false));
 
-  const result = await env.AI.run(model, {
-    messages: body.messages,
-    max_tokens: body.maxTokens || 1024,
-  }) as { response?: string };
+  if (useNvidia && nvidiaInference.isConfigured()) {
+    // NVIDIA NIM inference
+    const model = body.model || 'nvidia/llama-3.3-nemotron-super-49b-v1';
+    const result = await langfuse.trace(
+      'nvidia-chat',
+      { messages: body.messages, model },
+      async () => {
+        return nvidiaInference.chat(body.messages, {
+          model,
+          maxTokens: body.maxTokens || 1024,
+        });
+      },
+      { model, metadata: { provider: 'nvidia' } },
+    );
+
+    return Response.json({
+      response: result.content,
+      model,
+      provider: 'nvidia',
+      usage: result.usage,
+      latencyMs: Date.now() - fetchStart,
+    });
+  }
+
+  // Cloudflare Workers AI inference
+  const model = body.model || '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+  const result = await langfuse.trace(
+    'cf-chat',
+    { messages: body.messages, model },
+    async () => {
+      return env.AI.run(model, {
+        messages: body.messages,
+        max_tokens: body.maxTokens || 1024,
+      }) as Promise<{ response?: string }>;
+    },
+    { model, metadata: { provider: 'cloudflare' } },
+  );
 
   return Response.json({
     response: result.response,
     model,
+    provider: 'cloudflare',
     latencyMs: Date.now() - fetchStart,
   });
 }
@@ -197,6 +259,117 @@ Respond in JSON format: {"density": N, "readability": N, "uniqueness": N, "autho
   return Response.json({
     scores,
     model: 'llama-3.3-70b',
+    latencyMs: Date.now() - fetchStart,
+  });
+}
+
+// Multi-model routing - intelligently select best provider per task
+async function routeInference(request: Request, env: Env): Promise<Response> {
+  const body = await request.json() as {
+    task: 'summarize' | 'classify' | 'embed' | 'chat' | 'quality' | 'extract';
+    text?: string;
+    messages?: Array<{ role: string; content: string }>;
+    title?: string;
+    preferProvider?: 'cloudflare' | 'nvidia' | 'auto';
+  };
+
+  const fetchStart = Date.now();
+
+  // Routing logic: use NVIDIA for complex reasoning, Cloudflare for speed
+  const nvidiaReady = nvidiaInference.isConfigured();
+  const preferNvidia = body.preferProvider === 'nvidia' ||
+    (body.preferProvider !== 'cloudflare' && nvidiaReady && body.task === 'chat');
+
+  let result: Record<string, unknown> = {};
+  let provider: string = 'cloudflare';
+  let model: string = '';
+
+  switch (body.task) {
+    case 'summarize': {
+      model = '@cf/facebook/bart-large-cnn';
+      const cfResult = await langfuse.trace(
+        'route-summarize',
+        { textLength: body.text?.length, model },
+        async () => env.AI.run(model, {
+          input_text: (body.text || '').slice(0, 8000),
+          max_length: 256,
+        }) as Promise<{ summary?: string }>,
+        { model, metadata: { task: 'summarize', provider: 'cloudflare' } },
+      );
+      result = { summary: cfResult.summary };
+      break;
+    }
+    case 'classify': {
+      model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+      const cfResult = await langfuse.trace(
+        'route-classify',
+        { title: body.title, model },
+        async () => env.AI.run(model, {
+          messages: [
+            { role: 'system', content: 'Classify into: news, blog, product, documentation, forum, social, video, other. Reply with one word.' },
+            { role: 'user', content: body.text?.slice(0, 500) || '' },
+          ],
+          max_tokens: 10,
+        }) as Promise<{ response?: string }>,
+        { model, metadata: { task: 'classify', provider: 'cloudflare' } },
+      );
+      result = { category: (cfResult.response || 'other').trim().toLowerCase() };
+      break;
+    }
+    case 'chat': {
+      if (preferNvidia && nvidiaReady) {
+        provider = 'nvidia';
+        model = 'nvidia/llama-3.3-nemotron-super-49b-v1';
+        const nimResult = await langfuse.trace(
+          'route-chat-nvidia',
+          { messages: body.messages, model },
+          async () => nvidiaInference.chat(body.messages || [], {
+            model,
+            maxTokens: 1024,
+          }),
+          { model, metadata: { task: 'chat', provider: 'nvidia' } },
+        );
+        result = { response: nimResult.content, usage: nimResult.usage };
+      } else {
+        model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+        const cfResult = await langfuse.trace(
+          'route-chat-cf',
+          { messages: body.messages, model },
+          async () => env.AI.run(model, {
+            messages: body.messages,
+            max_tokens: 1024,
+          }) as Promise<{ response?: string }>,
+          { model, metadata: { task: 'chat', provider: 'cloudflare' } },
+        );
+        result = { response: cfResult.response };
+      }
+      break;
+    }
+    case 'embed': {
+      model = '@cf/baai/bge-base-en-v1.5';
+      const cfResult = await langfuse.trace(
+        'route-embed',
+        { textLength: body.text?.length, model },
+        async () => env.AI.run(model, {
+          text: [body.text || ''],
+        }) as Promise<{ data: number[][] }>,
+        { model, metadata: { task: 'embed', provider: 'cloudflare' } },
+      );
+      result = { embeddings: cfResult.data, dimensions: cfResult.data[0]?.length || 0 };
+      break;
+    }
+    default:
+      return Response.json({ error: `Unknown task: ${body.task}` }, { status: 400 });
+  }
+
+  // Flush Langfuse traces
+  await langfuse.flush();
+
+  return Response.json({
+    ...result,
+    provider,
+    model,
+    task: body.task,
     latencyMs: Date.now() - fetchStart,
   });
 }

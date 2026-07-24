@@ -49,3 +49,10 @@ binding = "BROWSER"
 [vars]
 JWT_SECRET = "change-me-in-production"
 MAX_SUBREQUESTS = "10000"
+LANGFUSE_BASE_URL = "https://cloud.langfuse.com"
+NVIDIA_BASE_URL = "https://integrate.api.nvidia.com"
+
+# Secrets (set via: wrangler secret put <NAME>)
+# LANGFUSE_PUBLIC_KEY - Langfuse public key for LLM tracing
+# LANGFUSE_SECRET_KEY - Langfuse secret key for LLM tracing
+# NVIDIA_API_KEY - NVIDIA NIM API key for cloud inference

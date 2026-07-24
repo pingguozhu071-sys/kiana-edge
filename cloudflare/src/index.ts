@@ -26,6 +26,13 @@ export interface Env {
   // Config
   JWT_SECRET: string;
   MAX_SUBREQUESTS: string;
+  // Langfuse LLM Observability
+  LANGFUSE_PUBLIC_KEY: string;
+  LANGFUSE_SECRET_KEY: string;
+  LANGFUSE_BASE_URL: string;
+  // NVIDIA NIM Inference
+  NVIDIA_API_KEY: string;
+  NVIDIA_BASE_URL: string;
 }
 
 // Durable Object classes
