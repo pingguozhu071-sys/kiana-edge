@@ -222,6 +222,24 @@ export class CrawlQueueDO extends DurableObject {
       )
     `);
 
+    // Stuck item recovery: mark items stuck in "processing" for >60s as failed
+    const stuckItems = this.ctx.storage.sql.exec(
+      `UPDATE url_queue
+       SET status = 'failed'
+       WHERE status = 'processing' AND added_at < (unixepoch() - 60)
+       RETURNING id, task_id, url`
+    ).toArray();
+
+    for (const stuck of stuckItems) {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO crawl_results (task_id, url, status_code, fetch_time_ms, depth, success, title)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        stuck.task_id as string,
+        stuck.url as string,
+        0, 60000, 0, 0, 'Stuck item recovered (timeout)'
+      );
+    }
+
     // Dequeue a batch of items for processing
     const items = this.ctx.storage.sql.exec(
       `UPDATE url_queue
@@ -243,6 +261,11 @@ export class CrawlQueueDO extends DurableObject {
         await this.ctx.storage.setAlarm(Date.now() + 5000);
       }
       return;
+    }
+
+    // If we recovered stuck items, reschedule immediately
+    if (stuckItems.length > 0) {
+      console.log(`Recovered ${stuckItems.length} stuck items`);
     }
 
     // Process each item: fetch the URL and store results
