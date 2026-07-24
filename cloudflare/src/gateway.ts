@@ -30,7 +30,7 @@ async function signJWT(payload: object, secret: string): Promise<string> {
   );
 
   const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
-  return `${data}.${base64url(signature)}`;
+  return `${data}.${arrayBufferToBase64url(signature)}`;
 }
 
 async function verifyJWT(token: string, secret: string): Promise<boolean> {
@@ -56,6 +56,16 @@ async function verifyJWT(token: string, secret: string): Promise<boolean> {
 
 function base64url(str: string): string {
   return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// Convert ArrayBuffer to base64url string (for HMAC signatures)
+function arrayBufferToBase64url(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function base64urlDecode(str: string): ArrayBuffer {
