@@ -1,0 +1,35 @@
+# Build outputs
+build/
+.gradle/
+*.apk
+*.aab
+*.idsig
+
+# Rust
+rust-core/target/
+rust-core/Cargo.lock
+
+# Cloudflare
+cloudflare/node_modules/
+cloudflare/.wrangler/
+cloudflare/wrangler.toml.local
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+*.key
+secrets.json

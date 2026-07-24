@@ -1,0 +1,94 @@
+syntax = "proto3";
+
+package kiana;
+
+option java_package = "com.kiana.crawler.proto";
+option java_multiple_files = true;
+
+// Crawl task submitted from Kotlin to Rust core
+message CrawlTask {
+  string url = 1;
+  uint32 max_depth = 2;
+  uint32 max_pages = 3;
+  bool follow_robots = 4;
+  bool use_proxy = 5;
+  string proxy_url = 6;
+  repeated string allowed_domains = 7;
+  repeated string content_types = 8;
+}
+
+// Crawl result returned from Rust to Kotlin
+message CrawlResult {
+  string url = 1;
+  uint32 status_code = 2;
+  string title = 3;
+  string content_type = 4;
+  uint64 content_length = 5;
+  repeated string links = 6;
+  string text_content = 7;
+  string html_snapshot = 8;
+  uint64 fetch_time_ms = 9;
+  bool success = 10;
+  string error_message = 11;
+  uint32 depth = 12;
+}
+
+// Crawl statistics
+message CrawlStats {
+  uint64 total_requests = 1;
+  uint64 successful = 2;
+  uint64 failed = 3;
+  uint64 bytes_downloaded = 4;
+  uint64 urls_queued = 5;
+  uint64 urls_seen = 6;
+  uint64 elapsed_ms = 7;
+  uint32 current_depth = 8;
+  double requests_per_second = 9;
+}
+
+// Log entry
+message LogEntry {
+  enum Level {
+    DEBUG = 0;
+    INFO = 1;
+    WARN = 2;
+    ERROR = 3;
+  }
+  Level level = 1;
+  string message = 2;
+  uint64 timestamp_ms = 3;
+  string module = 4;
+}
+
+// Extracted file
+message ExtractedFile {
+  string url = 1;
+  string filename = 2;
+  string content_type = 3;
+  uint64 size = 4;
+  bytes data = 5;
+  string source_page = 6;
+}
+
+// AI analysis request
+message AIRequest {
+  enum TaskType {
+    CLASSIFY = 0;
+    SUMMARIZE = 1;
+    EXTRACT_ENTITIES = 2;
+    EMBEDDING = 3;
+    QUALITY_SCORE = 4;
+  }
+  TaskType task = 1;
+  string text = 2;
+  string model_hint = 3;
+}
+
+// AI analysis result
+message AIResult {
+  bool success = 1;
+  string result_json = 2;
+  string model_used = 3;
+  uint64 latency_ms = 4;
+  string error = 5;
+}

@@ -1,0 +1,51 @@
+name = "kiana-edge"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Workers AI
+[ai]
+binding = "AI"
+
+# Durable Objects
+[[durable_objects.bindings]]
+name = "CRAWL_QUEUE"
+class_name = "CrawlQueueDO"
+
+[[durable_objects.bindings]]
+name = "DEDUP"
+class_name = "DedupDO"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["CrawlQueueDO", "DedupDO"]
+
+# R2 Storage
+[[r2_buckets]]
+binding = "PAGES"
+bucket_name = "kiana-pages"
+
+# D1 Database
+[[d1_databases]]
+binding = "DB"
+database_name = "kiana-db"
+database_id = "placeholder-replace-with-actual-id"
+
+# KV Namespace
+[[kv_namespaces]]
+binding = "CONFIG"
+id = "placeholder-replace-with-actual-id"
+
+# Vectorize
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "kiana-embeddings"
+
+# Browser Rendering
+[browser]
+binding = "BROWSER"
+
+# Environment variables
+[vars]
+JWT_SECRET = "change-me-in-production"
+MAX_SUBREQUESTS = "10000"
