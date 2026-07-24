@@ -83,7 +83,8 @@ async function authenticate(request: Request, env: Env): Promise<boolean> {
   const auth = request.headers.get('Authorization');
   if (!auth?.startsWith('Bearer ')) return false;
   const token = auth.slice(7);
-  return verifyJWT(token, env.JWT_SECRET);
+  const secret = env.JWT_SECRET || 'dev-only-secret-change-in-production';
+  return verifyJWT(token, secret);
 }
 
 export async function handleGateway(request: Request, env: Env): Promise<Response> {
@@ -96,7 +97,7 @@ export async function handleGateway(request: Request, env: Env): Promise<Respons
     const deviceId = body.deviceId || crypto.randomUUID();
     const token = await signJWT(
       { deviceId, role: 'user' },
-      env.JWT_SECRET
+      env.JWT_SECRET || 'dev-only-secret-change-in-production'
     );
     return Response.json({ token, deviceId, expiresIn: '7d' });
   }

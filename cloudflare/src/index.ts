@@ -8,6 +8,8 @@
  * - Workers AI (summarization, embeddings, classification)
  * - Storage: R2 (page snapshots), D1 (metadata), KV (config), Vectorize (embeddings)
  * - Browser Rendering (JS-heavy pages)
+ * - Langfuse LLM Observability (tracing, cost estimation)
+ * - NVIDIA NIM (cloud LLM inference - Nemotron, DeepSeek-R1, Qwen3)
  */
 
 export interface Env {
@@ -43,52 +45,58 @@ import { handleGateway } from './gateway';
 import { handleCrawl } from './crawler';
 import { handleAI } from './ai';
 
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+/** Wrap any Response with CORS headers */
+function withCors(response: Response): Response {
+  const newResponse = new Response(response.body, response);
+  for (const [key, value] of Object.entries(CORS_HEADERS)) {
+    newResponse.headers.set(key, value);
+  }
+  return newResponse;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // CORS headers
-    const corsHeaders = {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    };
-
+    // Handle CORS preflight
     if (request.method === 'OPTIONS') {
-      return new Response(null, { headers: corsHeaders });
+      return new Response(null, { headers: CORS_HEADERS });
     }
 
     try {
+      let response: Response;
+
       // Route to appropriate handler
       if (path.startsWith('/api/crawl')) {
-        return await handleCrawl(request, env, ctx);
-      }
-
-      if (path.startsWith('/api/ai')) {
-        return await handleAI(request, env);
-      }
-
-      if (path.startsWith('/api/')) {
-        return await handleGateway(request, env);
-      }
-
-      // Health check
-      if (path === '/' || path === '/health') {
-        return Response.json({
+        response = await handleCrawl(request, env, ctx);
+      } else if (path.startsWith('/api/ai')) {
+        response = await handleAI(request, env);
+      } else if (path.startsWith('/api/')) {
+        response = await handleGateway(request, env);
+      } else if (path === '/' || path === '/health') {
+        response = Response.json({
           status: 'ok',
           service: 'kiana-edge',
-          version: '0.1.0',
+          version: '0.2.0',
           timestamp: Date.now(),
         });
+      } else {
+        response = new Response('Not Found', { status: 404 });
       }
 
-      return new Response('Not Found', { status: 404, headers: corsHeaders });
+      return withCors(response);
     } catch (err) {
       console.error('Unhandled error:', err);
       return Response.json(
         { error: 'Internal server error', message: String(err) },
-        { status: 500, headers: corsHeaders }
+        { status: 500, headers: CORS_HEADERS }
       );
     }
   },
