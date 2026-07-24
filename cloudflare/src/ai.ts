@@ -60,6 +60,10 @@ export async function handleAI(request: Request, env: Env): Promise<Response> {
     return qualityScore(request, env, aiAvailable);
   }
 
+  if (path === '/api/ai/extract' && request.method === 'POST') {
+    return extractEntities(request, env, aiAvailable);
+  }
+
   // Multi-model routing - picks best model based on task type
   if (path === '/api/ai/route' && request.method === 'POST') {
     return routeInference(request, env, aiAvailable);
@@ -412,6 +416,122 @@ Respond in JSON format: {"density": N, "readability": N, "uniqueness": N, "autho
   }
 }
 
+// Entity extraction - extract named entities from text
+async function extractEntities(request: Request, env: Env, aiAvailable: boolean): Promise<Response> {
+  const body = await request.json() as { text: string; types?: string[] };
+  const fetchStart = Date.now();
+
+  if (!body.text || body.text.length < 10) {
+    return Response.json({ error: 'Text too short for extraction' }, { status: 400 });
+  }
+
+  const text = body.text.slice(0, 4000);
+  const requestedTypes = body.types || ['person', 'organization', 'email', 'phone', 'url', 'date'];
+
+  const prompt = `Extract named entities from the following text. Return JSON with these categories: ${requestedTypes.join(', ')}.
+Text: ${text}
+
+Respond ONLY with valid JSON: {"entities": [{"type": "person", "value": "..."}, ...]}`;
+
+  try {
+    const result = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+      messages: [
+        { role: 'system', content: 'You are a named entity recognition assistant. Respond only with valid JSON.' },
+        { role: 'user', content: prompt },
+      ],
+      max_tokens: 500,
+    }) as { response?: string };
+
+    let entities: Array<{ type: string; value: string }> = [];
+    try {
+      const parsed = JSON.parse(result.response || '{}');
+      entities = parsed.entities || [];
+    } catch {
+      entities = [];
+    }
+
+    return Response.json({
+      entities,
+      count: entities.length,
+      model: 'llama-3.3-70b',
+      latencyMs: Date.now() - fetchStart,
+    });
+  } catch (err) {
+    if (isAIUnavailable(err)) {
+      // Local regex-based entity extraction
+      const entities: Array<{ type: string; value: string }> = [];
+
+      if (requestedTypes.includes('email')) {
+        const emailRegex = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
+        let match;
+        while ((match = emailRegex.exec(text)) !== null) {
+          entities.push({ type: 'email', value: match[0] });
+        }
+      }
+
+      if (requestedTypes.includes('phone')) {
+        const phoneRegex = /(\+\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3,4}[-.\s]?\d{4}/g;
+        let match;
+        while ((match = phoneRegex.exec(text)) !== null) {
+          entities.push({ type: 'phone', value: match[0].trim() });
+        }
+      }
+
+      if (requestedTypes.includes('url')) {
+        const urlRegex = /https?:\/\/[^\s<>"']+/g;
+        let match;
+        while ((match = urlRegex.exec(text)) !== null) {
+          entities.push({ type: 'url', value: match[0] });
+        }
+      }
+
+      if (requestedTypes.includes('date')) {
+        const dateRegex = /\b(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4})\b/gi;
+        let match;
+        while ((match = dateRegex.exec(text)) !== null) {
+          entities.push({ type: 'date', value: match[0] });
+        }
+      }
+
+      if (requestedTypes.includes('person')) {
+        const personRegex = /\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)\b/g;
+        let match;
+        while ((match = personRegex.exec(text)) !== null) {
+          if (!['The', 'This', 'That', 'These', 'Those'].includes(match[1].split(' ')[0])) {
+            entities.push({ type: 'person', value: match[1] });
+          }
+        }
+      }
+
+      if (requestedTypes.includes('organization')) {
+        const orgRegex = /\b([A-Z][A-Za-z]+(?:\s+(?:Corp|Inc|LLC|Ltd|Company|Corporation|Group|Technologies|Systems)))/g;
+        let match;
+        while ((match = orgRegex.exec(text)) !== null) {
+          entities.push({ type: 'organization', value: match[1] });
+        }
+      }
+
+      // Deduplicate
+      const seen = new Set<string>();
+      const uniqueEntities = entities.filter(e => {
+        const key = `${e.type}:${e.value}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+
+      return Response.json({
+        entities: uniqueEntities,
+        count: uniqueEntities.length,
+        model: 'local-regex',
+        latencyMs: 0,
+        warning: 'Workers AI not available in local dev mode. Using regex-based extraction.',
+      });
+    }
+    throw err;
+  }
+}
+
 // Multi-model routing - intelligently select best provider per task
 async function routeInference(request: Request, env: Env, aiAvailable: boolean): Promise<Response> {
   const body = await request.json() as {
@@ -529,6 +649,49 @@ async function routeInference(request: Request, env: Env, aiAvailable: boolean):
           { model, metadata: { task: 'embed', provider: 'cloudflare' } },
         );
         result = { embeddings: cfResult.data, dimensions: cfResult.data[0]?.length || 0 };
+        break;
+      }
+      case 'extract': {
+        model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+        const cfResult = await langfuse.trace(
+          'route-extract',
+          { textLength: body.text?.length, model },
+          async () => env.AI.run(model, {
+            messages: [
+              { role: 'system', content: 'Extract named entities. Respond only with JSON: {"entities": [{"type": "...", "value": "..."}]}' },
+              { role: 'user', content: body.text?.slice(0, 2000) || '' },
+            ],
+            max_tokens: 500,
+          }) as Promise<{ response?: string }>,
+          { model, metadata: { task: 'extract', provider: 'cloudflare' } },
+        );
+        try {
+          const parsed = JSON.parse(cfResult.response || '{}');
+          result = { entities: parsed.entities || [] };
+        } catch {
+          result = { entities: [] };
+        }
+        break;
+      }
+      case 'quality': {
+        model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+        const cfResult = await langfuse.trace(
+          'route-quality',
+          { title: body.title, model },
+          async () => env.AI.run(model, {
+            messages: [
+              { role: 'system', content: 'Score content quality 0-10. Respond only with JSON: {"density": N, "readability": N, "uniqueness": N, "authority": N, "overall": N}' },
+              { role: 'user', content: body.text?.slice(0, 2000) || '' },
+            ],
+            max_tokens: 200,
+          }) as Promise<{ response?: string }>,
+          { model, metadata: { task: 'quality', provider: 'cloudflare' } },
+        );
+        try {
+          result = { scores: JSON.parse(cfResult.response || '{}') };
+        } catch {
+          result = { scores: { density: 5, readability: 5, uniqueness: 5, authority: 5, overall: 5 } };
+        }
         break;
       }
       default:
