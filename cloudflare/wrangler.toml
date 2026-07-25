@@ -53,7 +53,7 @@ index_name = "kiana-embeddings"
 # Environment variables
 [vars]
 MAX_SUBREQUESTS = "10000"
-LANGFUSE_BASE_URL = "https://cloud.langfuse.com"
+LANGFUSE_BASE_URL = "https://jp.cloud.langfuse.com"
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com"
 
 # Secrets (set via: wrangler secret put <NAME>)
