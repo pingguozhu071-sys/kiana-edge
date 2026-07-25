@@ -25,21 +25,21 @@ class_name = "DedupDO"
 tag = "v1"
 new_sqlite_classes = ["CrawlQueueDO", "DedupDO"]
 
-# R2 Storage
-[[r2_buckets]]
-binding = "PAGES"
-bucket_name = "kiana-pages"
+# R2 Storage (enable R2 in Cloudflare Dashboard first, then uncomment)
+# [[r2_buckets]]
+# binding = "PAGES"
+# bucket_name = "kiana-pages"
 
 # D1 Database
 [[d1_databases]]
 binding = "DB"
 database_name = "kiana-db"
-database_id = "placeholder-replace-with-actual-id"
+database_id = "985f3207-ab68-4196-9b63-d9e2099bf833"
 
 # KV Namespace
 [[kv_namespaces]]
 binding = "CONFIG"
-id = "placeholder-replace-with-actual-id"
+id = "60c45f08ff84480cbfa2af1260f233bf"
 
 # Vectorize
 [[vectorize]]

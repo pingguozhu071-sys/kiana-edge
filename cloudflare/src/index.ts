@@ -19,21 +19,21 @@ export interface Env {
   CRAWL_QUEUE: DurableObjectNamespace;
   DEDUP: DurableObjectNamespace;
   // Storage
-  PAGES: R2Bucket;
+  PAGES?: R2Bucket;
   DB: D1Database;
   CONFIG: KVNamespace;
   VECTORIZE: VectorizeIndex;
-  // Browser Rendering
-  BROWSER: Fetcher;
+  // Browser Rendering (optional - not supported in local dev)
+  BROWSER?: Fetcher;
   // Config
   JWT_SECRET: string;
   MAX_SUBREQUESTS: string;
-  // Langfuse LLM Observability
-  LANGFUSE_PUBLIC_KEY: string;
-  LANGFUSE_SECRET_KEY: string;
+  // Langfuse LLM Observability (optional - gracefully degrades)
+  LANGFUSE_PUBLIC_KEY?: string;
+  LANGFUSE_SECRET_KEY?: string;
   LANGFUSE_BASE_URL: string;
-  // NVIDIA NIM Inference
-  NVIDIA_API_KEY: string;
+  // NVIDIA NIM Inference (optional - gracefully degrades to Workers AI)
+  NVIDIA_API_KEY?: string;
   NVIDIA_BASE_URL: string;
 }
 

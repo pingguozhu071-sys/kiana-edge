@@ -122,7 +122,7 @@ async function proxyFetch(
 
     // Store in R2 if requested
     let r2Key: string | undefined;
-    if (body.storeResult && body.taskId) {
+    if (body.storeResult && body.taskId && env.PAGES) {
       r2Key = `pages/${body.taskId}/${btoa(body.url).replace(/[/+=]/g, '_')}.html`;
       await env.PAGES.put(r2Key, text, {
         httpMetadata: { contentType },
@@ -133,8 +133,10 @@ async function proxyFetch(
           statusCode: response.status.toString(),
         },
       });
+    }
 
-      // Store metadata in D1
+    // Store metadata in D1 regardless of R2 availability
+    if (body.taskId) {
       const domain = new URL(body.url).hostname;
       const title = extractTitle(text);
       await env.DB.prepare(
@@ -142,7 +144,7 @@ async function proxyFetch(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         body.taskId, body.url, domain, response.status,
-        title, contentType, contentLength, fetchTime, 0, r2Key
+        title, contentType, contentLength, fetchTime, 0, r2Key || null
       ).run();
     }
 
@@ -177,6 +179,15 @@ async function browserRender(request: Request, env: Env): Promise<Response> {
   const fetchStart = Date.now();
 
   try {
+    if (!env.BROWSER) {
+      return Response.json({
+        url: body.url,
+        success: false,
+        error: 'Browser Rendering not configured. Enable via wrangler.toml [browser] binding.',
+        fetchTimeMs: Date.now() - fetchStart,
+      }, { status: 503 });
+    }
+
     // Use the Browser Rendering binding
     const browser = await (env as any).BROWSER.launch();
     const page = await browser.newPage();
@@ -198,9 +209,9 @@ async function browserRender(request: Request, env: Env): Promise<Response> {
 
     const fetchTime = Date.now() - fetchStart;
 
-    // Store in R2
+    // Store in R2 if available
     let r2Key: string | undefined;
-    if (body.taskId) {
+    if (body.taskId && env.PAGES) {
       r2Key = `renders/${body.taskId}/${btoa(body.url).replace(/[/+=]/g, '_')}.html`;
       await env.PAGES.put(r2Key, content, {
         httpMetadata: { contentType: 'text/html' },

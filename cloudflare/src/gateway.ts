@@ -309,6 +309,9 @@ export async function handleGateway(request: Request, env: Env): Promise<Respons
   const downloadMatch = path.match(/^\/api\/download\/(.+)$/);
   if (downloadMatch && request.method === 'GET') {
     const key = downloadMatch[1];
+    if (!env.PAGES) {
+      return Response.json({ error: 'R2 storage not configured' }, { status: 503 });
+    }
     const object = await env.PAGES.get(key);
     if (!object) {
       return Response.json({ error: 'Not found' }, { status: 404 });
