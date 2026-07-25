@@ -41,7 +41,7 @@ export interface Env {
 export { CrawlQueueDO } from './queue';
 export { DedupDO } from './queue';
 
-import { handleGateway } from './gateway';
+import { handleGateway, authenticate } from './gateway';
 import { handleCrawl } from './crawler';
 import { handleAI } from './ai';
 
@@ -75,9 +75,21 @@ export default {
 
       // Route to appropriate handler
       if (path.startsWith('/api/crawl')) {
-        response = await handleCrawl(request, env, ctx);
+        // CRITICAL FIX: Require authentication for crawl endpoints (prevents SSRF + open proxy)
+        const authed = await authenticate(request, env);
+        if (!authed) {
+          response = Response.json({ error: 'Unauthorized' }, { status: 401 });
+        } else {
+          response = await handleCrawl(request, env, ctx);
+        }
       } else if (path.startsWith('/api/ai')) {
-        response = await handleAI(request, env);
+        // CRITICAL FIX: Require authentication for AI endpoints (prevents quota abuse)
+        const authed = await authenticate(request, env);
+        if (!authed) {
+          response = Response.json({ error: 'Unauthorized' }, { status: 401 });
+        } else {
+          response = await handleAI(request, env);
+        }
       } else if (path.startsWith('/api/')) {
         response = await handleGateway(request, env);
       } else if (path === '/' || path === '/health') {

@@ -18,7 +18,8 @@ import type { Env } from './index';
 async function signJWT(payload: object, secret: string): Promise<string> {
   const header = { alg: 'HS256', typ: 'JWT' };
   const encodedHeader = base64url(JSON.stringify(header));
-  const encodedPayload = base64url(JSON.stringify({ ...payload, iat: Date.now() }));
+  // FIX: Don't overwrite iat if already in payload
+  const encodedPayload = base64url(JSON.stringify(payload));
   const data = `${encodedHeader}.${encodedPayload}`;
 
   const key = await crypto.subtle.importKey(
@@ -48,7 +49,14 @@ async function verifyJWT(token: string, secret: string): Promise<boolean> {
     );
 
     const signature = base64urlDecode(parts[2]);
-    return await crypto.subtle.verify('HMAC', key, signature, new TextEncoder().encode(data));
+    const valid = await crypto.subtle.verify('HMAC', key, signature, new TextEncoder().encode(data));
+    if (!valid) return false;
+
+    // FIX M-1: Check exp claim - reject expired tokens
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (payload.exp && Math.floor(Date.now() / 1000) > payload.exp) return false;
+
+    return true;
   } catch {
     return false;
   }
@@ -79,12 +87,14 @@ function base64urlDecode(str: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-async function authenticate(request: Request, env: Env): Promise<boolean> {
+// CRITICAL FIX: Export authenticate for use in index.ts route guards
+export async function authenticate(request: Request, env: Env): Promise<boolean> {
   const auth = request.headers.get('Authorization');
   if (!auth?.startsWith('Bearer ')) return false;
   const token = auth.slice(7);
-  const secret = env.JWT_SECRET || 'dev-only-secret-change-in-production';
-  return verifyJWT(token, secret);
+  // CRITICAL FIX: Remove default fallback secret - reject if not configured
+  if (!env.JWT_SECRET) return false;
+  return verifyJWT(token, env.JWT_SECRET);
 }
 
 export async function handleGateway(request: Request, env: Env): Promise<Response> {
@@ -95,9 +105,15 @@ export async function handleGateway(request: Request, env: Env): Promise<Respons
   if (path === '/api/auth/login' && request.method === 'POST') {
     const body = await request.json() as { deviceId?: string };
     const deviceId = body.deviceId || crypto.randomUUID();
+    // CRITICAL FIX: Reject if JWT_SECRET not configured
+    if (!env.JWT_SECRET) {
+      return Response.json({ error: 'Server misconfigured' }, { status: 500 });
+    }
+    // FIX M-1: Use seconds (not ms) for iat, and include exp claim
+    const nowSec = Math.floor(Date.now() / 1000);
     const token = await signJWT(
-      { deviceId, role: 'user' },
-      env.JWT_SECRET || 'dev-only-secret-change-in-production'
+      { deviceId, role: 'user', iat: nowSec, exp: nowSec + 7 * 86400 },
+      env.JWT_SECRET
     );
     return Response.json({ token, deviceId, expiresIn: '7d' });
   }

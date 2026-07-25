@@ -370,7 +370,7 @@ fun DashboardTab(uiState: KianaUiState) {
                     Column {
                         Text("Elapsed Time", fontSize = 12.sp, color = Color(0xFF52525B))
                         Text(
-                            formatTime(uiState.stats.elapsedMs),
+                            formatDuration(uiState.stats.elapsedMs),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFE5E5E5),
@@ -577,7 +577,7 @@ fun LogsTab(uiState: KianaUiState) {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             ) {
                 Text(
-                    formatTime(log.timestamp),
+                    formatTimestamp(log.timestamp),
                     fontSize = 10.sp,
                     color = Color(0xFF52525B),
                     fontFamily = FontFamily.Monospace,
@@ -788,14 +788,15 @@ fun EmptyState(message: String, icon: androidx.compose.ui.graphics.vector.ImageV
     }
 }
 
-fun formatTime(ms: Long): String {
+// FIX C-5: Renamed to avoid platform declaration clash (both were formatTime(Long))
+fun formatDuration(ms: Long): String {
     val seconds = ms / 1000
     val mins = seconds / 60
     val secs = seconds % 60
     return if (mins > 0) "${mins}m ${secs}s" else "${secs}s"
 }
 
-fun formatTime(timestamp: Long): String {
+fun formatTimestamp(timestamp: Long): String {
     val date = java.util.Date(timestamp)
     val sdf = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
     return sdf.format(date)
