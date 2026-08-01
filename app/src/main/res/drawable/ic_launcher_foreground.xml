@@ -1,0 +1,33 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Headphone arc -->
+    <path
+        android:fillColor="#FF6C63FF"
+        android:pathData="M54,28 C38,28 26,40 26,56 L26,64 L34,64 L34,56 C34,44 44,36 54,36 C64,36 74,44 74,56 L74,64 L82,64 L82,56 C82,40 70,28 54,28 Z" />
+    <!-- Left ear cup -->
+    <path
+        android:fillColor="#FF6C63FF"
+        android:pathData="M28,62 C24,62 22,65 22,69 L22,78 C22,82 24,85 28,85 L32,85 C34,85 36,83 36,81 L36,66 C36,64 34,62 32,62 Z" />
+    <!-- Right ear cup -->
+    <path
+        android:fillColor="#FF6C63FF"
+        android:pathData="M80,62 C84,62 86,65 86,69 L86,78 C86,82 84,85 80,85 L76,85 C74,85 72,83 72,81 L72,66 C72,64 74,62 76,62 Z" />
+    <!-- Sound wave - center circle -->
+    <path
+        android:fillColor="#FF4FD1C5"
+        android:pathData="M54,50 C50,50 47,53 47,57 C47,61 50,64 54,64 C58,64 61,61 61,57 C61,53 58,50 54,50 Z" />
+    <!-- Sound wave rings -->
+    <path
+        android:fillColor="#00FFFFFF"
+        android:strokeColor="#FF4FD1C5"
+        android:strokeWidth="2"
+        android:pathData="M54,57 m-14,0 a14,14 0 1,0 28,0 a14,14 0 1,0 -28,0" />
+    <path
+        android:fillColor="#00FFFFFF"
+        android:strokeColor="#FFFF6584"
+        android:strokeWidth="1.5"
+        android:pathData="M54,57 m-20,0 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0" />
+</vector>

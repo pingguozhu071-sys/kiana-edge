@@ -1,0 +1,65 @@
+<resources>
+    <string name="app_name">ASMR Player</string>
+    <string name="app_name_jp">ASMR音声プレイヤー</string>
+
+    <!-- Navigation -->
+    <string name="nav_library">ライブラリ</string>
+    <string name="nav_search">検索</string>
+    <string name="nav_playlists">プレイリスト</string>
+    <string name="nav_settings">設定</string>
+
+    <!-- Player -->
+    <string name="player_play">再生</string>
+    <string name="player_pause">一時停止</string>
+    <string name="player_next">次へ</string>
+    <string name="player_previous">前へ</string>
+    <string name="player_repeat_off">リピートオフ</string>
+    <string name="player_repeat_one">1曲リピート</string>
+    <string name="player_repeat_all">全曲リピート</string>
+    <string name="player_shuffle">シャッフル</string>
+    <string name="player_speed">再生速度</string>
+    <string name="player_sleep_timer">スリープタイマー</string>
+    <string name="player_equalizer">イコライザー</string>
+    <string name="player_ab_loop">ABループ</string>
+    <string name="player_bookmark">ブックマーク</string>
+    <string name="player_clip">クリップ作成</string>
+    <string name="player_video">ビデオ</string>
+
+    <!-- Library -->
+    <string name="library_import">フォルダをインポート</string>
+    <string name="library_empty">ライブラリが空です\nフォルダをインポートしてください</string>
+    <string name="library_sort_title">タイトル順</string>
+    <string name="library_sort_date">追加日順</string>
+    <string name="library_sort_recent">最近再生順</string>
+
+    <!-- Sleep Timer -->
+    <string name="sleep_timer_off">オフ</string>
+    <string name="sleep_timer_15">15分</string>
+    <string name="sleep_timer_30">30分</string>
+    <string name="sleep_timer_45">45分</string>
+    <string name="sleep_timer_60">60分</string>
+    <string name="sleep_timer_custom">カスタム</string>
+    <string name="sleep_timer_remaining">残り %1$s</string>
+    <string name="sleep_timer_finished">スリープタイマーが終了しました</string>
+
+    <!-- Settings -->
+    <string name="settings_theme">テーマ</string>
+    <string name="settings_theme_dark">ダーク</string>
+    <string name="settings_theme_light">ライト</string>
+    <string name="settings_theme_system">システムに従う</string>
+    <string name="settings_privacy_lock">プライバシーロック</string>
+    <string name="settings_privacy_lock_desc">ロック画面でカバー画像を非表示</string>
+    <string name="settings_continue_playback">続きから再生</string>
+    <string name="settings_audio_quality">音質設定</string>
+    <string name="settings_about">について</string>
+
+    <!-- Errors -->
+    <string name="error_load_failed">読み込みに失敗しました</string>
+    <string name="error_no_files">ファイルが見つかりません</string>
+    <string name="error_permission_denied">権限が拒否されました</string>
+    <string name="error_playback">再生エラーが発生しました</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_name">再生通知</string>
+    <string name="notification_channel_desc">メディア再生のコントロール</string>
+</resources>

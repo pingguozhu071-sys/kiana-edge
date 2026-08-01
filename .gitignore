@@ -1,0 +1,29 @@
+# Gradle
+.gradle/
+build/
+*/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Kotlin
+*.kotlin_metadata
+
+# Android
+*.iml
+.idea/
+local.properties
+.DS_Store
+captures/
+.cxx/
+
+# Room schemas
+app/schemas/
+
+# Keystore
+*.jks
+*.keystore
+
+# Logs
+*.log
