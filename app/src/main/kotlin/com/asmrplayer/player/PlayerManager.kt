@@ -50,6 +50,7 @@ class PlayerManager(
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private var positionUpdateJob: Job? = null
+    private var positionRestoreJob: Job? = null
     private var currentQueue: List<MediaItemEntity> = emptyList()
     private var currentIndex: Int = -1
 
@@ -150,15 +151,19 @@ class PlayerManager(
             currentMediaItem = items.getOrNull(startIndex)
         )
 
-        // Increment play count and restore position
-        scope.launch {
-            repository.incrementPlayCount(items[startIndex].id)
+        // Restore saved position asynchronously. Cancel any previous
+        // restoration to avoid a race condition where a stale coroutine
+        // seeks the player to the wrong position after a new queue starts.
+        // Play count increment is handled by onMediaItemTransition -> updateCurrentMediaItem.
+        positionRestoreJob?.cancel()
+        positionRestoreJob = scope.launch {
             val shouldContinue = settingsRepository.continuePlayback.first()
             if (shouldContinue) {
                 val savedState = repository.getPlaybackState(items[startIndex].id)
                 savedState?.let { state ->
                     withContext(Dispatchers.Main) {
-                        if (state.positionMs > 0 && state.positionMs < player.duration) {
+                        val duration = player.duration
+                        if (state.positionMs > 0 && (duration <= 0 || state.positionMs < duration)) {
                             player.seekTo(state.positionMs)
                         }
                         player.playbackParameters = PlaybackParameters(state.playbackSpeed.coerceAtLeast(0.25f))
@@ -176,7 +181,7 @@ class PlayerManager(
     }
 
     fun playNext(item: MediaItemEntity) {
-        val insertIndex = (currentIndex + 1).coerceAtLeast(currentQueue.size)
+        val insertIndex = (currentIndex + 1).coerceIn(0, currentQueue.size)
         currentQueue = currentQueue.toMutableList().apply { add(insertIndex, item) }
         player.addMediaItem(insertIndex, item.toMedia3Item())
         _uiState.value = _uiState.value.copy(queue = currentQueue)
@@ -215,8 +220,14 @@ class PlayerManager(
     }
 
     fun seekBy(deltaMs: Long) {
-        val newPosition = (player.currentPosition + deltaMs).coerceIn(0L, player.duration)
-        seekTo(newPosition)
+        val newPosition = player.currentPosition + deltaMs
+        val duration = player.duration
+        val clampedPosition = if (duration > 0) {
+            newPosition.coerceIn(0L, duration)
+        } else {
+            newPosition.coerceAtLeast(0L)
+        }
+        seekTo(clampedPosition)
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -252,6 +263,10 @@ class PlayerManager(
     fun stop() {
         player.stop()
         stopPositionUpdates()
+        positionRestoreJob?.cancel()
+        positionRestoreJob = null
+        currentQueue = emptyList()
+        currentIndex = -1
         _uiState.value = PlayerUiState()
     }
 
@@ -318,6 +333,8 @@ class PlayerManager(
 
     fun release() {
         stopPositionUpdates()
+        positionRestoreJob?.cancel()
+        positionRestoreJob = null
         player.removeListener(playerListener)
     }
 }

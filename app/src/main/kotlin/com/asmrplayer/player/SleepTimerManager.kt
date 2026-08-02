@@ -95,7 +95,11 @@ class SleepTimerManager(
     fun cancel() {
         countdownJob?.cancel()
         fadeJob?.cancel()
-        player.volume = originalVolume
+        // Only restore volume if a timer was actually active; otherwise we
+        // would overwrite the user's chosen volume with the stale default.
+        if (_state.value.isActive) {
+            player.volume = originalVolume
+        }
         _state.value = SleepTimerState()
     }
 

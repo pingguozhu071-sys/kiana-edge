@@ -20,6 +20,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -55,11 +56,15 @@ fun VideoPlayerScreen(
 
     LaunchedEffect(uiState.mediaItem) {
         uiState.mediaItem?.let { item ->
+            val metadata = MediaMetadata.Builder()
+                .setTitle(item.title)
+                .setArtist(item.artist)
+                .build()
             exoPlayer.setMediaItem(
                 MediaItem.Builder()
                     .setUri(Uri.parse(item.fileUri))
                     .setMediaId(item.id)
-                    .setTitle(item.title)
+                    .setMediaMetadata(metadata)
                     .build()
             )
             exoPlayer.prepare()
@@ -148,16 +153,17 @@ fun VideoPlayerScreen(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column {
+                val mediaItem = uiState.mediaItem
                 Text(
-                    text = uiState.mediaItem?.title ?: "",
+                    text = mediaItem?.title ?: "",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (uiState.mediaItem?.artist?.isNotEmpty() == true) {
+                if (mediaItem?.artist?.isNotEmpty() == true) {
                     Text(
-                        text = uiState.mediaItem.artist,
+                        text = mediaItem.artist,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
                         maxLines = 1,

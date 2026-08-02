@@ -64,6 +64,10 @@ class EqualizerManager(private val player: ExoPlayer) {
             bassBoost = BassBoost(0, sessionId)
             virtualizer = Virtualizer(0, sessionId)
         } catch (e: Exception) {
+            // If any audio effect failed to create, release the ones that
+            // were already initialised to avoid resource leaks and leave
+            // the manager in a consistent disabled state.
+            release()
             _state.value = _state.value.copy(isEnabled = false)
         }
     }

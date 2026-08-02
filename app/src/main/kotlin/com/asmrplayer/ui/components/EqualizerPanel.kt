@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.asmrplayer.player.EqualizerManager
@@ -159,4 +160,4 @@ private fun VerticalSlider(
 }
 
 private fun Modifier.rotateVertical(): Modifier = this
-    .then(androidx.compose.ui.graphics.graphicsLayer { rotationZ = -90f })
+    .then(graphicsLayer { rotationZ = -90f })

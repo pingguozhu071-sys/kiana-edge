@@ -63,8 +63,8 @@ fun WaveformVisualizer(
         for (i in 0 until barCount) {
             val x = i * (barWidth + spacing) + spacing / 2
             val isProgressPart = i <= progressIndex
-            val wave = if (isPlaying) {
-                (sin(i * 0.5 + animatedProgress.value * Math.PI * 2) * 0.3f + 0.7f)
+            val wave: Float = if (isPlaying) {
+                (sin(i * 0.5 + animatedProgress.value * Math.PI * 2) * 0.3 + 0.7).toFloat()
             } else {
                 1f
             }

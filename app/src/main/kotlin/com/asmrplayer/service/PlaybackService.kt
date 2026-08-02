@@ -9,6 +9,7 @@ import androidx.media3.session.MediaSessionService
 import com.asmrplayer.MainActivity
 import com.asmrplayer.data.repository.MediaRepository
 import com.asmrplayer.data.repository.SettingsRepository
+import com.asmrplayer.player.ABLoopManager
 import com.asmrplayer.player.EqualizerManager
 import com.asmrplayer.player.PlayerManager
 import com.asmrplayer.player.SleepTimerManager
@@ -29,6 +30,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var playerManager: PlayerManager
     @Inject lateinit var equalizerManager: EqualizerManager
     @Inject lateinit var sleepTimerManager: SleepTimerManager
+    @Inject lateinit var abLoopManager: ABLoopManager
     @Inject lateinit var appScope: CoroutineScope
 
     private val serviceScope = CoroutineScope(SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
@@ -66,6 +68,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         playerManager.saveState()
+        playerManager.release()
+        abLoopManager.reset()
         mediaSession?.run {
             player.release()
             release()

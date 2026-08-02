@@ -4,16 +4,20 @@ import android.net.Uri
 import androidx.core.net.toUri
 import com.asmrplayer.data.db.entity.MediaItemEntity
 import androidx.media3.common.MediaItem as Media3MediaItem
+import androidx.media3.common.MediaMetadata
 
 object Extensions {
 
     fun MediaItemEntity.toMedia3Item(): Media3MediaItem {
-        return Media3MediaItem.Builder()
-            .setUri(fileUri.toUri())
-            .setMediaId(id)
+        val metadata = MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
             .setAlbumTitle(album)
+            .build()
+        return Media3MediaItem.Builder()
+            .setUri(fileUri.toUri())
+            .setMediaId(id)
+            .setMediaMetadata(metadata)
             .build()
     }
 
